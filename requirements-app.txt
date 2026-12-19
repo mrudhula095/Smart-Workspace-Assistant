@@ -1,0 +1,6 @@
+# Runtime only: no PyTorch, so the Docker image stays small
+fastapi>=0.110
+uvicorn[standard]>=0.29
+onnxruntime>=1.18
+opencv-python-headless>=4.8
+numpy>=1.26

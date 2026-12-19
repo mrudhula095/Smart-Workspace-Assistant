@@ -1,0 +1,64 @@
+{
+  "arch": "resnet50",
+  "num_params": 23510081,
+  "best_val_acc": 0.9741540101252332,
+  "test": {
+    "accuracy": 0.9503477051460362,
+    "precision": 0.9073668854850474,
+    "recall": 0.9602470088768815,
+    "f1": 0.9330583161447591,
+    "confusion_matrix [[TN,FP],[FN,TP]] (positive = open)": [
+      [
+        4345,
+        254
+      ],
+      [
+        103,
+        2488
+      ]
+    ]
+  },
+  "test_breakdown": {
+    "glasses=no_glasses": {
+      "n": 3873,
+      "accuracy": 0.9850245287890524
+    },
+    "glasses=glasses": {
+      "n": 3317,
+      "accuracy": 0.9098583056979198
+    },
+    "lighting=bad_light": {
+      "n": 6454,
+      "accuracy": 0.9466997211031918
+    },
+    "lighting=good_light": {
+      "n": 736,
+      "accuracy": 0.9823369565217391
+    },
+    "reflections=none": {
+      "n": 5482,
+      "accuracy": 0.9762860269974462
+    },
+    "reflections=small": {
+      "n": 1073,
+      "accuracy": 0.8685927306616962
+    },
+    "reflections=large": {
+      "n": 635,
+      "accuracy": 0.8645669291338582
+    }
+  },
+  "args": {
+    "data_root": "data",
+    "arch": "resnet50",
+    "epochs": 8,
+    "batch_size": 128,
+    "lr": 0.001,
+    "workers": 2,
+    "patience": 3,
+    "seed": 42,
+    "out_dir": "results",
+    "max_per_split": null,
+    "no_pretrained": false
+  }
+}

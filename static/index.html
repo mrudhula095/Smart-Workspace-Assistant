@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Workspace Assistant</title>
+<style>
+  :root{
+    --paper:#edf1ee; --ink:#14302e; --soft:#566b68; --line:#c5d0cb;
+    --ok:#1f6f64; --warn:#b97a0f; --bad:#b5391c; --btn:#14302e; --btn-ink:#edf1ee;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{--paper:#0f1a19; --ink:#e4efea; --soft:#9db3ae; --line:#2a3b39;
+          --ok:#52c2ae; --warn:#e0a53a; --bad:#ff7a5c; --btn:#e4efea; --btn-ink:#0f1a19;}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans)}
+  main{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,48px)}
+  h1{font:600 clamp(28px,4vw,40px)/1.1 var(--serif);margin:0 0 8px;letter-spacing:-.01em}
+  .lede{margin:0 0 28px;max-width:60ch;color:var(--soft)}
+  .stage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+  @media (max-width:760px){.stage{grid-template-columns:1fr}}
+  .frame{position:relative;width:100%;aspect-ratio:4/3;background:#0b1211;border-radius:6px;overflow:hidden}
+  .frame video,.frame canvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}
+  #placeholder{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#8fa6a1}
+  .controls{display:flex;gap:14px;align-items:center;margin-top:14px;flex-wrap:wrap}
+  button{font:600 15px var(--sans);background:var(--btn);color:var(--btn-ink);border:0;border-radius:4px;padding:10px 18px;cursor:pointer}
+  button:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+  #msg{color:var(--soft);font-size:14px}
+  .opts{display:flex;gap:10px 22px;flex-wrap:wrap;align-items:center;margin-top:14px;font-size:14px;color:var(--soft)}
+  .opts label{display:flex;gap:6px;align-items:center;cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);padding:6px 12px;font-size:13px}
+  .reminder{margin-top:14px;padding:12px 14px;border-left:4px solid var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+  .score{display:flex;align-items:baseline;gap:14px}
+  #score{font:600 clamp(72px,11vw,112px)/1 var(--serif);font-variant-numeric:tabular-nums}
+  #level{font:italic 500 24px var(--serif)}
+  .read[data-level=alert] #level{color:var(--ok)}
+  .read[data-level=tired] #level{color:var(--warn)}
+  .read[data-level=drowsy] #level{color:var(--bad)}
+  .scale{position:relative;height:10px;margin:14px 0 6px;border-radius:5px;
+         background:linear-gradient(90deg,var(--ok) 0 35%,var(--warn) 35% 65%,var(--bad) 65% 100%);opacity:.85}
+  #marker{position:absolute;top:-5px;width:4px;height:20px;background:var(--ink);border-radius:2px;left:0;transition:left .4s}
+  @media (prefers-reduced-motion:reduce){#marker{transition:none}}
+  .hint{margin:0 0 22px;font-size:13px;color:var(--soft)}
+  dl{margin:0}
+  dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}
+  dt{color:var(--soft)} dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+  #spark{width:100%;height:56px;margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+  footer{margin-top:36px;font-size:13px;color:var(--soft);max-width:70ch}
+</style>
+</head>
+<body>
+<main>
+  <h1>Smart Workspace Assistant</h1>
+  <p class="lede">Watches your eyes through the webcam and tells you when to rest. Each frame is analysed in memory and discarded; nothing is saved.</p>
+
+  <div class="stage">
+    <section aria-label="Camera">
+      <div class="frame" id="frame">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <p id="placeholder">Camera is off</p>
+      </div>
+      <div class="controls">
+        <button id="toggle">Start camera</button>
+        <span id="msg" role="status"></span>
+      </div>
+      <div class="opts">
+        <label><input type="checkbox" id="sound" checked> Sound alarm</label>
+        <label><input type="checkbox" id="voice" checked> Voice alerts</label>
+        <button class="ghost" id="testSound" type="button">Test sound</button>
+        <label><input type="checkbox" id="notify"> Desktop notifications</label>
+      </div>
+      <div id="reminder" class="reminder" role="alert" hidden></div>
+    </section>
+
+    <section class="read" id="read" data-level="alert" aria-label="Fatigue readout">
+      <div class="score"><span id="score">0</span><span id="level">Alert</span></div>
+      <div class="scale"><div id="marker"></div></div>
+      <p class="hint">Fatigue score, 0 to 100. It is a heuristic from blinking and eye-closure time, not a medical measurement.</p>
+      <dl>
+        <div><dt>Eyes</dt><dd id="eyes">Camera off</dd></div>
+        <div><dt>Time with eyes closed, last minute</dt><dd id="perclos">0%</dd></div>
+        <div><dt>Blinks per minute</dt><dd id="blinks">measuring</dd></div>
+        <div><dt>Time at the desk</dt><dd id="session">0 min</dd></div>
+        <div><dt>Server time per frame</dt><dd id="latency">n/a</dd></div>
+      </dl>
+      <canvas id="spark" width="600" height="112" aria-label="Fatigue score over the last three minutes"></canvas>
+    </section>
+  </div>
+  <footer>Tip: sit about an arm's length from the screen with your face evenly lit. Strong backlight, sunglasses and extreme head angles make the eye crops unreliable.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const cap = document.createElement("canvas"), cctx = cap.getContext("2d");
+const spark = $("spark"), sctx = spark.getContext("2d");
+const sid = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2))
+  .replace(/[^A-Za-z0-9-]/g, "");
+const FRAME_INTERVAL_MS = 125;            // about 8 frames per second
+const LEVELS = {alert: "Alert", tired: "Getting tired", drowsy: "Drowsy"};
+const REMINDERS = {
+  microsleep: "Your eyes stayed closed for a while. Stand up and stretch before you continue.",
+  take_break: "Your fatigue score has stayed high. Take a 5 to 10 minute break.",
+  look_away_20_20_20: "Look at something 20 feet (6 m) away for 20 seconds to rest your eyes."
+};
+let stream = null, running = false, history = [], lastPoint = 0, reminderTimer = null;
+
+// ---- Alarms (Web Audio, no audio files needed) -------------------------------
+// Browsers only allow sound after a user gesture, so the AudioContext is created
+// when you click "Start camera" or "Test sound".
+let audioCtx = null, lastUrgent = 0;
+function ensureAudio() {
+  if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+function beep(freq, start, dur, vol, type) {
+  const t = audioCtx.currentTime + start, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type || "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+const SOUNDS = {
+  urgent: () => [0, 0.25, 0.5].forEach((d) => beep(880, d, 0.18, 0.35, "square")),   // eyes shut too long
+  rest:   () => { beep(660, 0, 0.25, 0.25); beep(880, 0.3, 0.35, 0.25); },           // take a break
+  gentle: () => beep(740, 0, 0.4, 0.18)                                              // 20-20-20 reminder
+};
+function play(kind) {
+  if (!$("sound").checked || !ensureAudio()) return;
+  SOUNDS[kind]();
+}
+function notify(text) {
+  if ($("notify").checked && document.hidden && "Notification" in window && Notification.permission === "granted")
+    new Notification("Smart Workspace Assistant", {body: text});
+}
+// ---- Spoken alerts: the browser's built-in text-to-speech (no audio files, no server) ----
+// Which voice you hear depends on the browser and operating system.
+const VOICE = {
+  sleep: "Wake up! You are about to fall asleep. Please take a break.",
+  rest: "You look tired. Please take a break.",
+  eyes: "Time to rest your eyes. Look at something far away for twenty seconds."
+};
+let lastSpoken = 0;
+function speak(text, cooldownMs) {
+  if (!$("voice").checked || !("speechSynthesis" in window)) return;
+  const now = performance.now();
+  if (speechSynthesis.speaking || now - lastSpoken < cooldownMs) return;   // never stack phrases
+  lastSpoken = now;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.95; u.volume = 1;
+  speechSynthesis.speak(u);
+}
+$("testSound").addEventListener("click", () => {
+  ensureAudio();
+  if (audioCtx && $("sound").checked) SOUNDS.urgent();
+  if ("speechSynthesis" in window) { speechSynthesis.cancel(); lastSpoken = 0; speak(VOICE.sleep, 0); }
+});
+$("notify").addEventListener("change", async (e) => {
+  if (!e.target.checked) return;
+  if (!("Notification" in window)) { e.target.checked = false; say("This browser does not support notifications."); return; }
+  if (await Notification.requestPermission() !== "granted") {
+    e.target.checked = false; say("Notifications are blocked. Allow them in the browser's site settings.");
+  }
+});
+
+const say = (text) => { $("msg").textContent = text; };
+
+async function start() {
+  ensureAudio();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 640}, height: {ideal: 480}, facingMode: "user"}, audio: false});
+  } catch (e) {
+    say("Camera blocked. Allow camera access in your browser settings, then start again.");
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  const vw = video.videoWidth, vh = video.videoHeight;
+  $("frame").style.aspectRatio = vw + " / " + vh;
+  cap.width = 320; cap.height = Math.round(320 * vh / vw);
+  overlay.width = cap.width * 2; overlay.height = cap.height * 2;
+  $("placeholder").hidden = true;
+  $("toggle").textContent = "Stop camera";
+  say("");
+  running = true;
+  tick();
+}
+
+function stop() {
+  running = false;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; video.srcObject = null;
+  octx.clearRect(0, 0, overlay.width, overlay.height);
+  $("placeholder").hidden = false;
+  $("toggle").textContent = "Start camera";
+  $("eyes").textContent = "Camera off";
+  say("");
+}
+
+async function tick() {
+  if (!running) return;
+  const t0 = performance.now();
+  let delay = Math.max(0, FRAME_INTERVAL_MS - (performance.now() - t0));
+  try {
+    cctx.drawImage(video, 0, 0, cap.width, cap.height);
+    const blob = await new Promise((r) => cap.toBlob(r, "image/jpeg", 0.7));
+    const res = await fetch("/api/predict", {method: "POST", body: blob,
+      headers: {"X-Session-Id": sid, "Content-Type": "image/jpeg"}});
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || ("server returned " + res.status));
+    }
+    render(await res.json());
+    say("");
+    delay = Math.max(0, FRAME_INTERVAL_MS - (performance.now() - t0));
+  } catch (e) {
+    say("Problem talking to the server: " + e.message + ". Retrying.");
+    delay = 1500;
+  }
+  setTimeout(tick, delay);
+}
+
+function render(r) {
+  const s = r.status;
+  $("score").textContent = s.fatigue_score;
+  $("level").textContent = LEVELS[s.level];
+  $("read").dataset.level = s.level;
+  $("marker").style.left = "calc(" + s.fatigue_score + "% - 2px)";
+  $("eyes").textContent = !r.face ? "No face in view" : s.eyes_closed ? "Closed" : "Open";
+  $("perclos").textContent = Math.round(s.perclos * 100) + "%";
+  $("blinks").textContent = s.session_minutes < 0.2 ? "measuring" : s.blink_rate_per_min.toFixed(0);
+  $("session").textContent = Math.floor(s.session_minutes) + " min";
+  $("latency").textContent = r.latency_ms + " ms";
+  drawBoxes(r.eyes);
+  const now = performance.now();
+  if (now - lastPoint >= 1000) {          // one sparkline point per second, keep 3 minutes
+    lastPoint = now; history.push(s.fatigue_score);
+    if (history.length > 180) history.shift();
+    drawSpark();
+  }
+  // Repeating alarm while the eyes stay shut for 1.5 s or more; stops when they open.
+  if (s.eyes_closed && s.closed_for_s >= 1.5 && now - lastUrgent > 1200) {
+    lastUrgent = now;
+    if (!("speechSynthesis" in window && speechSynthesis.speaking)) play("urgent");   // beeps pause while it talks
+    speak(VOICE.sleep, 7000);
+  }
+  s.reminders.forEach((k) => {
+    showReminder(REMINDERS[k] || k);
+    notify(REMINDERS[k] || k);
+    if (k === "take_break") { play("rest"); speak(VOICE.rest, 0); }
+    else if (k === "look_away_20_20_20") { play("gentle"); speak(VOICE.eyes, 0); }   // "microsleep" is covered by the repeating alarm
+  });
+}
+
+function drawBoxes(eyes) {
+  const W = overlay.width, H = overlay.height, css = getComputedStyle(document.documentElement);
+  octx.clearRect(0, 0, W, H);
+  octx.lineWidth = 3;
+  eyes.forEach((e) => {
+    octx.strokeStyle = e.p_open >= 0.5 ? css.getPropertyValue("--ok") : css.getPropertyValue("--bad");
+    octx.strokeRect(e.x * W, e.y * H, e.w * W, e.h * H);
+  });
+}
+
+function drawSpark() {
+  const W = spark.width, H = spark.height, css = getComputedStyle(document.documentElement);
+  sctx.clearRect(0, 0, W, H);
+  sctx.strokeStyle = css.getPropertyValue("--ink"); sctx.lineWidth = 2; sctx.beginPath();
+  history.forEach((v, i) => {
+    const x = (i / 179) * W, y = H - 4 - (v / 100) * (H - 8);
+    i ? sctx.lineTo(x, y) : sctx.moveTo(x, y);
+  });
+  sctx.stroke();
+}
+
+function showReminder(text) {
+  const box = $("reminder");
+  box.textContent = text; box.hidden = false;
+  clearTimeout(reminderTimer);
+  reminderTimer = setTimeout(() => { box.hidden = true; }, 15000);
+}
+
+$("toggle").addEventListener("click", () => (running ? stop() : start()));
+</script>
+</body>
+</html>

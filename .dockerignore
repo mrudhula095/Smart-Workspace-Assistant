@@ -1,0 +1,6 @@
+.git
+data
+results
+tests
+__pycache__
+*.pt

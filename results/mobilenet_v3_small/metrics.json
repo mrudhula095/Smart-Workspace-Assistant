@@ -1,0 +1,64 @@
+{
+  "arch": "mobilenet_v3_small",
+  "num_params": 1518881,
+  "best_val_acc": 0.9613642419397815,
+  "test": {
+    "accuracy": 0.9178025034770515,
+    "precision": 0.850385423966363,
+    "recall": 0.9367039752991123,
+    "f1": 0.8914600550964187,
+    "confusion_matrix [[TN,FP],[FN,TP]] (positive = open)": [
+      [
+        4172,
+        427
+      ],
+      [
+        164,
+        2427
+      ]
+    ]
+  },
+  "test_breakdown": {
+    "glasses=no_glasses": {
+      "n": 3873,
+      "accuracy": 0.9767621998450813
+    },
+    "glasses=glasses": {
+      "n": 3317,
+      "accuracy": 0.8489599035272837
+    },
+    "lighting=bad_light": {
+      "n": 6454,
+      "accuracy": 0.9112178493957236
+    },
+    "lighting=good_light": {
+      "n": 736,
+      "accuracy": 0.9755434782608695
+    },
+    "reflections=none": {
+      "n": 5482,
+      "accuracy": 0.9618752280189712
+    },
+    "reflections=small": {
+      "n": 1073,
+      "accuracy": 0.7185461323392358
+    },
+    "reflections=large": {
+      "n": 635,
+      "accuracy": 0.8740157480314961
+    }
+  },
+  "args": {
+    "data_root": "data",
+    "arch": "mobilenet_v3_small",
+    "epochs": 8,
+    "batch_size": 128,
+    "lr": 0.001,
+    "workers": 2,
+    "patience": 3,
+    "seed": 42,
+    "out_dir": "results",
+    "max_per_split": null,
+    "no_pretrained": false
+  }
+}
