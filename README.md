@@ -1,119 +1,266 @@
 # Smart Workspace Assistant
 
-A webcam assistant that watches your eyes while you work and tells you when to rest.
-It classifies every eye as open or closed with a CNN, then turns that stream into
-blink rate, PERCLOS (time with eyes closed), a 0-100 fatigue score and break reminders
-(20-20-20 rule, micro-sleep alert). It runs live in the browser.
+A webcam-based assistant that monitors your eyes while you work and reminds you when to take a break.
 
-The engineering focus is not "I trained a CNN". It is **choosing the right model for
-the job and proving it**: ResNet50 (baseline) vs MobileNetV3 on accuracy *and* CPU
-latency, evaluated on people the model has never seen, exported to ONNX, and served
-by a small FastAPI app without PyTorch.
+It classifies each eye as open or closed using a CNN, then converts the predictions into blink rate, PERCLOS (percentage of time eyes remain closed), a 0–100 fatigue score, and break reminders.
 
-## How it works
+The application runs live in the browser and supports sound alarms, spoken voice alerts ("You are about to fall asleep, please take a break"), and desktop notifications.
 
-```
-browser webcam --JPEG (320 px, ~8 fps)--> POST /api/predict
-   YuNet face detector -> 2 eye-centre landmarks -> 2 grayscale eye crops
-   ONNX Runtime CNN -> P(open) per eye -> averaged
-   FatigueMonitor (per browser session) -> blinks, PERCLOS, score, reminders
+**Live Demo:** https://smart-workspace-assistant.onrender.com
+
+> **Note:** The Render free tier sleeps when idle, so allow about a minute for the first load.
+
+The engineering focus is not just training a CNN. It is choosing the right model for the job and proving it through performance evaluation: ResNet50 (baseline) vs MobileNetV3 on accuracy and CPU latency, evaluated on people the model has never seen, exported to ONNX, and served through a lightweight FastAPI application without PyTorch.
+
+## How It Works
+
+```text
+Browser webcam --JPEG (320 px, ~8 fps)--> POST /api/predict
+    YuNet face detector -> 2 eye-centre landmarks -> 2 grayscale eye crops
+    ONNX Runtime CNN -> P(open) per eye -> averaged
+    FatigueMonitor (per browser session) -> blinks, PERCLOS, score, reminders
 <-- JSON: eye boxes, P(open), fatigue status
 ```
 
-| Path | What it does |
+## Project Structure
+
+| Path | Description |
 |---|---|
-| `swa/splits.py` | Parses MRL filenames; splits by **subject** so test people are never seen in training |
-| `swa/data.py`, `swa/augment.py` | Dataset + augmentation, including webcam-like degradation to narrow the domain gap |
-| `swa/preprocess.py` | The single preprocessing function used by training and serving |
-| `swa/models.py`, `swa/train.py` | ResNet50 / MobileNetV3 transfer learning; test metrics + per-condition breakdown |
-| `swa/export_onnx.py`, `swa/benchmark.py` | PyTorch -> ONNX with a parity check; CPU latency table |
-| `swa/face.py`, `swa/classifier.py` | YuNet eye cropping; ONNX inference wrapper |
-| `swa/fatigue.py` | Blink/PERCLOS/score/reminder logic (pure Python, unit-tested) |
-| `swa/app.py`, `static/index.html` | FastAPI server and the browser demo |
-| `tests/` | 22 unit/API tests, run in CI |
+| `swa/splits.py` | Parses MRL filenames and splits data by subject to prevent data leakage. |
+| `swa/data.py`, `swa/augment.py` | Dataset loading and augmentation, including webcam-like degradation. |
+| `swa/preprocess.py` | Shared preprocessing function for training and serving. |
+| `swa/models.py`, `swa/train.py` | ResNet50 and MobileNetV3 transfer learning, test metrics and condition-wise evaluation. |
+| `swa/export_onnx.py`, `swa/benchmark.py` | PyTorch-to-ONNX conversion, parity checks and CPU latency benchmarking. |
+| `swa/face.py`, `swa/classifier.py` | YuNet eye cropping and ONNX inference wrapper. |
+| `swa/fatigue.py` | Blink detection, PERCLOS, fatigue scoring and reminder logic. |
+| `swa/app.py`, `static/index.html` | FastAPI backend and browser-based application with alerts. |
+| `tests/` | 22 unit and API tests, executed through CI. |
 
-## Results
+## Model Evaluation and Results
 
-Fill this in from your own run (see below). Do not publish numbers you did not measure.
+Evaluated on 6 subjects never seen during training, using 7,190 test images and a subject-wise split:
 
-<!-- paste results/comparison.md here -->
+- Training: 25 subjects
+- Validation: 6 subjects
+- Testing: 6 subjects
 
-Per-condition accuracy (glasses, lighting, reflections) is in `results/<arch>/metrics.json`.
+CPU latency was measured using ONNX Runtime with 1 thread and a batch size of 2 (both eyes of one frame).
 
-## Quick start
+| Model | Params (M) | ONNX Size (MB) | Test Accuracy | Test F1 | p50 (ms) | p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| MobileNetV3-Small | 1.52 | 6.1 | 91.78% | 0.891 | 0.51 | 0.75 |
+| MobileNetV3-Large | 4.20 | 16.8 | 93.45% | 0.914 | 1.59 | 2.22 |
+| ResNet50 | 23.51 | 94.0 | 95.03% | 0.933 | 16.47 | 28.21 |
+
+**Deployed Model: MobileNetV3-Large**
+
+ResNet50 achieves 1.6 percentage points higher accuracy but is approximately 10 times slower on CPU and 5.6 times larger.
+
+MobileNetV3-Large was selected because it provides a better balance between accuracy, inference speed, model size and deployment constraints on a free-tier hosting environment. ResNet50 remains the accuracy reference.
+
+### Performance Across Different Conditions
+
+| Condition | Images | Accuracy |
+|---|---:|---:|
+| No glasses | 3,873 | 98.1% |
+| Glasses | 3,317 | 88.1% |
+| No reflections | 5,482 | 96.7% |
+| Small reflections | 1,073 | 78.3% |
+| Large reflections | 635 | 91.3% |
+
+These results are indicative because only six subjects were included in the test set, and glasses and reflections can overlap.
+
+On the test set:
+- 8.0% of closed eyes were incorrectly classified as open.
+- 3.9% of open eyes were incorrectly classified as closed.
+
+Full evaluation metrics are available in `results/<arch>/metrics.json`.
+
+## Quick Start
+
+Clone the repository:
 
 ```bash
-git clone <your repo url> && cd smart-workspace-assistant
+git clone https://github.com/mrudhula095/Smart-Workspace-Assistant.git
+cd Smart-Workspace-Assistant
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Run the test suite:
+
+```bash
+python -m pytest -q
+```
+
+Download the YuNet face detector:
+
+```bash
+python -m swa.fetch_yunet
+```
+
+Start the FastAPI application:
+
+```bash
+uvicorn swa.app:app --port 8000
+```
+
+The deployed ONNX model, `models/eye_state.onnx`, is already included, so the application can run without training the model again.
+
+**Live Application:** https://smart-workspace-assistant.onrender.com
+
+## Reproducing the Training
+
+### 1. Download the Dataset
+
+Download the MRL Eye Dataset from:
+
+https://mrl.cs.vsb.cz/eyedataset/
+
+It is also available through Kaggle.
+
+Extract the dataset into the `data/` directory. Preserve the original filenames, for example:
+
+```text
+s0001_00123_0_1_1_0_1_02.png
+```
+
+The training script automatically searches subfolders and creates subject-wise splits.
+
+### 2. Train the Models
+
+GPU training is recommended. A free Google Colab T4 GPU can be used.
+
+Install training dependencies:
+
+```bash
 pip install -r requirements.txt
-python -m swa.fetch_yunet                       # face detector, ~230 KB
 ```
 
-### 1. Get the data
-Download the **MRL Eye Dataset** (mrl.cs.vsb.cz/eyedataset, also mirrored on Kaggle) and
-unzip it to `data/`. Files must keep their original names, e.g. `s0001_00123_0_1_1_0_1_02.png`.
+Train each architecture:
 
-### 2. Train and compare (use a GPU: a free Colab T4 works)
 ```bash
-python -m swa.train --data-root data/mrlEyes_2018_01 --arch resnet50
-python -m swa.train --data-root data/mrlEyes_2018_01 --arch mobilenet_v3_small
-python -m swa.train --data-root data/mrlEyes_2018_01 --arch mobilenet_v3_large
-# quick smoke test first: add --epochs 1 --max-per-split 2000
-for a in resnet50 mobilenet_v3_small mobilenet_v3_large; do python -m swa.export_onnx --arch $a; done
-python -m swa.benchmark --results-dir results --threads 1   # prints the table + which model to deploy
-cp results/<winner>/model.onnx models/eye_state.onnx
+python -m swa.train --data-root data --arch resnet50
+
+python -m swa.train --data-root data --arch mobilenet_v3_small
+
+python -m swa.train --data-root data --arch mobilenet_v3_large
 ```
 
-### 3. Run the app
+For a quick smoke test:
+
 ```bash
-pip install -r requirements-app.txt
-uvicorn swa.app:app --port 8000      # open http://localhost:8000
+python -m swa.train --data-root data --arch mobilenet_v3_large --epochs 1 --max-per-split 2000
 ```
 
-### Tests
+### 3. Export Models to ONNX
+
 ```bash
-pip install -r requirements-dev.txt && python -m pytest -q
+for a in resnet50 mobilenet_v3_small mobilenet_v3_large; do
+    python -m swa.export_onnx --arch $a
+done
 ```
 
-## Deploy
+### 4. Benchmark Performance
 
-The browser only allows camera access on `https://` pages (or `localhost`).
-
-**Render (simplest).** New Web Service -> connect the GitHub repo -> Runtime: Docker ->
-Health check path `/health`. Free instances sleep when idle, so the first load is slow.
-
-**Hugging Face Spaces.** Create a Space with the Docker SDK, then push this repo to it.
-The Space's `README.md` must start with this header (keep it on a separate branch so it
-does not clutter GitHub):
+```bash
+python -m swa.benchmark --results-dir results --threads 1
 ```
----
-title: Smart Workspace Assistant
-sdk: docker
-app_port: 7860
----
+
+This generates accuracy and CPU latency comparisons.
+
+### 5. Select the Deployed Model
+
+```bash
+cp results/mobilenet_v3_large/model.onnx models/eye_state.onnx
 ```
-Open the direct `https://<user>-<space>.hf.space` URL; the embedded view can block the camera.
 
-## Design decisions (what to say in an interview)
+## Alert and Reminder System
 
-- **Subject-wise split.** Same-person images in train and test inflate accuracy; splitting by subject measures generalisation to new people.
-- **Why not Haar eye detection.** It is trained on open eyes and misses closed ones, which would turn "eyes closed" into "no face". YuNet landmarks locate the eyes regardless of state.
-- **Hysteresis in the fatigue logic.** Thresholds at 0.4/0.6 stop a noisy classifier near 0.5 from creating fake blinks.
-- **One preprocessing function.** Training and serving share it, avoiding train/serve skew.
-- **ONNX at serve time.** No PyTorch in production: small image, faster cold start.
+The application provides multiple alerts to help users maintain healthy working habits.
+
+- **Sound Alarm:** Repeating beeps when the eyes remain closed for 1.5 seconds or longer.
+- **Voice Alerts:** Uses browser-based text-to-speech to announce warnings when fatigue is detected.
+- **20-20-20 Rule:** Reminds users to look at something 20 feet away for 20 seconds every 20 minutes.
+- **Fatigue Reminders:** Displays a break reminder when the fatigue score remains high.
+- **Desktop Notifications:** Optional notifications when the browser tab is running in the background.
+
+Each alert can be independently enabled or disabled using the checkboxes below the camera view.
+
+For the best experience, keep the application open in its own browser window.
+
+## Deployment
+
+The application is deployed on **Render**.
+
+**Live URL:** https://smart-workspace-assistant.onrender.com
+
+Deployment configuration:
+
+- Platform: Render
+- Runtime: Docker
+- Instance Type: Free
+- Health Check Endpoint: `/health`
+- Backend: FastAPI
+- Inference: ONNX Runtime
+
+The browser requires HTTPS or a secure local context to access the webcam.
+
+The Render free tier automatically sleeps after 15 minutes of inactivity. Initial loading can take approximately one minute.
+
+Free-tier instances also have limited CPU and memory resources, so the application may process fewer frames per second than when running locally.
+
+After deployment, the `/health` endpoint should return:
+
+```json
+{
+    "model_loaded": true
+}
+```
+
+## Key Design Decisions
+
+**1. Subject-Wise Data Splitting**
+
+Images from the same person can be highly similar. Random image splitting can cause data leakage and artificially inflate accuracy. Subject-wise splitting ensures that test subjects are completely unseen during training.
+
+**2. Why YuNet Instead of Haar Eye Detection?**
+
+Traditional Haar eye detectors are primarily trained on open-eye patterns and can fail when eyes are closed. YuNet facial landmarks help locate eye regions regardless of eye state.
+
+**3. Hysteresis in Fatigue Detection**
+
+Two different thresholds (0.4 and 0.6) prevent noisy predictions near 0.5 from generating false blink events and unstable fatigue measurements.
+
+**4. Shared Preprocessing**
+
+The same preprocessing function is used during training and inference to prevent training-serving inconsistencies.
+
+**5. ONNX for Production Inference**
+
+Models are exported from PyTorch to ONNX and served using ONNX Runtime. This removes the need for PyTorch in production and reduces deployment overhead.
+
+**6. Choosing a Smaller Model**
+
+MobileNetV3-Large was selected over ResNet50 after comparing accuracy, latency and model size. The approximately 10x improvement in CPU inference speed makes it more suitable for resource-constrained deployment.
 
 ## Limitations
 
-- MRL images are near-infrared; webcams are not. Augmentation and CLAHE narrow the gap but do not remove it, so expect lower accuracy than the MRL test score, especially with glasses, strong reflections or low light.
-- At about 8 frames per second, very fast blinks can be missed; PERCLOS is more reliable than the blink count.
-- The fatigue score is a heuristic, not a medical or safety-certified measure. Do not use it for driving or any safety-critical decision.
-- Eye crops are axis-aligned, so large head tilt degrades them. Only the largest face is tracked.
-- Frames are sent to the server for analysis (in memory, never stored). For stricter privacy, run it locally.
-
-## Resume bullets (fill in the blanks from YOUR results)
-
-- Built a real-time eye-state and fatigue monitor; compared ResNet50 with MobileNetV3 and shipped the model that was within 1 point of the best test accuracy at __x__ lower CPU latency (__ ms vs __ ms per frame).
-- Evaluated on __ unseen subjects with a subject-wise split to avoid identity leakage; reached __% test accuracy, with a per-condition failure analysis (glasses, lighting, reflections).
-- Exported to ONNX and deployed a FastAPI + Docker service with a browser demo, 22 automated tests and CI.
+- The MRL dataset contains near-infrared images, whereas ordinary webcams use visible light. Augmentation and CLAHE help reduce this domain gap but cannot eliminate it.
+- The reported accuracy is based on unseen MRL test subjects, not a large-scale webcam evaluation.
+- Glasses and reflections remain challenging conditions.
+- Approximately 8% of closed eyes are classified as open, potentially underestimating eye-closure duration.
+- At approximately 8 FPS, very fast blinks can be missed. PERCLOS is more reliable than blink count.
+- The fatigue score is heuristic and is not a medically validated or safety-certified measurement.
+- The system should not be used for driving or other safety-critical decisions.
+- Eye crops are axis-aligned, so large head tilts can reduce accuracy.
+- Only the largest detected face is tracked.
+- Webcam frames are sent to the server for analysis. They are processed in memory and are never stored. For stricter privacy, run the application locally.
 
 ## License
-MIT
+
+This project is licensed under the MIT License.
